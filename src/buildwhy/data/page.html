@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>buildwhy: the lines that say why</title>
+<style>
+:root{--paper:#fbfaf3;--bar:#e3efdd;--ink:#1f2a22;--soft:#5b685e;--edge:#c7d3c2;--hi:#ffe45c;--bad:#b3321f;--ours:#14613a;--other:#8a968d;--desk:#cfd5cc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace}
+.sheet{position:relative;max-width:980px;margin:24px auto;padding:36px 58px 44px;background:var(--paper);box-shadow:0 2px 14px #0003}
+.sheet:before,.sheet:after{content:"";position:absolute;top:0;bottom:0;width:30px;background:radial-gradient(circle at 15px 16px,var(--desk) 6px,transparent 6.5px) 0 0/30px 32px}
+.sheet:before{left:0;border-right:1px dashed var(--edge)}.sheet:after{right:0;border-left:1px dashed var(--edge)}
+h1{font-size:clamp(26px,5vw,42px);line-height:1.15;margin:0 0 12px;letter-spacing:-.03em}
+h1 mark,mark{background:var(--hi);color:inherit;padding:0 .12em}
+h2{font-size:20px;margin:44px 0 8px;padding-top:18px;border-top:2px solid var(--ink)}
+p{margin:0 0 14px;max-width:68ch}.soft{color:var(--soft);font-size:14px}
+.tag{display:inline-block;border:1px solid var(--ink);padding:1px 8px;font-size:13px;margin-bottom:10px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button{font:inherit;font-size:14px;color:var(--ink);background:none;border:1px solid var(--ink);padding:7px 12px;cursor:pointer;min-height:40px}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}button:focus-visible{outline:3px solid var(--ours);outline-offset:2px}
+.strip{margin:8px 0}.strip div{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.strip svg{display:block;width:100%;height:24px;background:var(--bar)}
+.strip.why svg{height:16px}.no{color:var(--bad)}.yes{color:var(--ours)}
+.log{margin:14px 0 0;border:1px solid var(--edge);font-size:13px;line-height:22px;overflow-x:auto;background:repeating-linear-gradient(var(--paper) 0 44px,var(--bar) 44px 88px)}
+.log ol{list-style:none;margin:0;padding:0;min-width:max-content}.log li{white-space:pre;padding:0 12px 0 0;height:22px}
+.log li b{display:inline-block;width:58px;padding-right:12px;text-align:right;font-weight:400;color:var(--soft)}
+.log li.hit span{background:var(--hi)}.log li.gap{color:var(--soft)}
+.row{display:grid;grid-template-columns:210px 1fr 62px;gap:12px;align-items:center;margin:8px 0;font-size:14px}
+.track{height:22px;background:var(--bar)}.track i{display:block;height:100%;background:var(--other)}.row.me .track i{background:var(--ours)}.row.me{font-weight:700}
+.row span:last-child{text-align:right}
+table{border-collapse:collapse;font-size:14px;width:100%}th,td{text-align:right;padding:5px 6px;font-weight:400}th:first-child,td:first-child{text-align:left}
+tbody tr:nth-child(odd){background:var(--bar)}thead th{color:var(--soft)}
+.note{border-left:5px solid var(--hi);padding:2px 0 2px 14px;margin:20px 0}
+a{color:var(--ours)}
+@media(max-width:640px){body{font-size:15px}.sheet{margin:0;padding:24px 30px 36px}.sheet:before,.sheet:after{width:18px;background-size:18px 26px;background-image:radial-gradient(circle at 9px 13px,var(--desk) 4px,transparent 4.5px)}
+.row{grid-template-columns:1fr 62px;gap:2px 10px}.row .track{grid-column:1/3;grid-row:2;height:16px}.pick button{flex:1 1 40%}.hide{display:none}}
+</style>
+<div class="sheet">
+<h1>This failed build printed <span id="n"></span> lines. <mark>These few say why.</mark></h1>
+<p>buildwhy reads the log of a failed build and shows at most 30 lines of it. No language model is used.</p>
+
+<h2>Try it on a log</h2>
+<div class="tag">Made-up logs, read by the real tool</div>
+<div class="pick" id="cases" role="group" aria-label="Choose a log"></div>
+<p class="soft">Each strip is the whole log, first line on the left. Dark marks are the 30 lines each method shows.</p>
+<div id="strips"></div>
+<div class="pick" id="ways" role="group" aria-label="Choose whose lines to read"></div>
+<div class="log" tabindex="0" aria-label="The lines shown"><ol id="lines"></ol></div>
+<p class="soft" id="under" style="margin-top:8px"></p>
+
+<h2>Does it work on real builds?</h2>
+<div class="tag">Recorded results on real logs</div>
+<p id="lead"></p>
+<div id="bars"></div>
+<p class="note" id="honest"></p>
+<p id="reading"></p>
+
+<h2>With more or fewer lines</h2>
+<p class="soft">Share of the same logs where at least half of the marked lines are shown.</p>
+<table id="tab"></table>
+<p class="soft" id="ceiling" style="margin-top:10px"></p>
+
+<h2>Where it does badly</h2>
+<p id="worst"></p>
+<p class="soft">Data: <a href="https://zenodo.org/records/3632351">LogChunks</a> by Brandt, Panichella and Beller, CC BY 4.0: failed Travis CI builds from 2019 and earlier, with the explaining lines marked by hand. No real log is on this page, because logs can hold names and passwords.</p>
+</div>
+<script>
+const D=/*DATA*/null,$=id=>document.getElementById(id),F=D.results.final,at=F.budgets.indexOf(30),pc=v=>(v*100).toFixed(1)+"%";
+const SAY={"buildwhy":"buildwhy","around last error":"Around the last error or fail","last lines":"The last lines","before the bad exit":"Just before the failed command ended"};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+let now=0,way="buildwhy";
+$("n").textContent=D.cases[0].size.toLocaleString("en");
+function strip(name,spots,size,end,colour,cls){
+  const d=el("div","strip "+(cls||"")),h=el("div");h.append(el("span","",name),end);d.append(h);
+  const NS="http://www.w3.org/2000/svg",s=document.createElementNS(NS,"svg");s.setAttribute("viewBox","0 0 1000 10");s.setAttribute("preserveAspectRatio","none");s.setAttribute("aria-hidden","true");
+  for(const i of spots){const r=document.createElementNS(NS,"rect");r.setAttribute("x",Math.min(996,i/size*1000));r.setAttribute("width",Math.max(4,1000/size));r.setAttribute("height",10);r.setAttribute("fill",colour);s.append(r)}
+  d.append(s);return d}
+function draw(){
+  const c=D.cases[now],want=new Set(c.reason);
+  $("cases").replaceChildren(...D.cases.map((x,i)=>{const b=el("button","",x.name);b.setAttribute("aria-pressed",i===now);b.onclick=()=>{now=i;draw()};return b}));
+  $("ways").replaceChildren(...Object.keys(c.ways).map(w=>{const b=el("button","",SAY[w]);b.setAttribute("aria-pressed",w===way);b.onclick=()=>{way=w;draw()};return b}));
+  $("strips").replaceChildren(strip("The reason",c.reason,c.size,el("span","soft",c.size.toLocaleString("en")+" lines"),"var(--bad)","why"),
+    ...Object.entries(c.ways).map(([w,v])=>strip(SAY[w],v.shown,c.size,el("span",v.found*2>=want.size?"yes":"no",v.found+" of "+want.size+" found"),w==="buildwhy"?"var(--ours)":"var(--soft)")));
+  const v=c.ways[way],out=[];
+  v.shown.forEach((i,k)=>{if(k&&i!==v.shown[k-1]+1){const g=el("li","gap");g.append(el("b","","..."));out.push(g)}
+    const li=el("li",want.has(i)?"hit":"");li.append(el("b","",i+1),el("span","",v.text[k]));if(way==="buildwhy"&&c.clues[i].length)li.title="Clues: "+c.clues[i].join(", ");out.push(li)});
+  $("lines").replaceChildren(...out);
+  $("under").textContent=(v.found?"The highlighted lines are the reason.":"The reason is not in these lines.")+(c.name==="A quiet reason"?" This log was written to be hard: its reason has no word that sounds like trouble.":"");
+}
+draw();
+const f=F.found,L=F.lead;
+$("lead").textContent=`${F.logs} failed builds from ${F.projects} open-source projects that played no part in the fitting. A method succeeds when its 30 lines hold at least half of the lines a person marked as the reason. Every project counts the same.`;
+$("bars").append(...Object.keys(f).map(k=>{const r=el("div","row"+(k==="buildwhy"?" me":"")),t=el("div","track"),i=el("i");i.style.width=f[k][at]*100+"%";t.append(i);r.append(el("span","",SAY[k]),t,el("span","",pc(f[k][at])));return r}));
+const e=L["before the bad exit"],pt=v=>(v>0?"+":"")+(v*100).toFixed(1);
+$("honest").textContent=`The fair warning: a one-line rule comes close. Showing the 30 lines just before the build service says the command failed reaches ${pc(f["before the bad exit"][at])}. The lead over it is ${pt(e[0])} points, but with ${F.projects} projects it could be anywhere from ${pt(e[1])} to ${pt(e[2])}. The leads over the other two rules are clear.`;
+$("reading").textContent=`30 lines are ${pc(F.read[at])} of a log on average. If you read the whole log each time the 30 lines miss, you still read ${pc(F.read_or_all.buildwhy[at])} of all of it on average, against ${pc(F.read_or_all["around last error"][at])} around the last error, ${pc(F.read_or_all["last lines"][at])} with the last lines and ${pc(F.read_or_all["before the bad exit"][at])} just before the failed command ended.`;
+const h=el("thead"),hr=el("tr");hr.append(el("th","","Lines shown"),...F.budgets.map(b=>el("th","",b)));h.append(hr);const tb=el("tbody");
+for(const k in f){const r=el("tr");r.append(el("td","",SAY[k]),...f[k].map(v=>el("td","",pc(v))));tb.append(r)}$("tab").append(h,tb);
+$("ceiling").textContent=`No method can reach 100%: some reasons are too long. With 30 lines the most possible is ${pc(F.possible[at])}.`;
+const P=Object.entries(F.by_project).sort((a,b)=>a[1][0]-b[1][0]),low=P.filter(p=>p[1][0]<.5),lost=P.filter(p=>p[1][0]<Math.max(...p[1].slice(1))-1e-9);
+const nice=p=>p[0].split("@")[1]+" ("+Math.round(p[1][0]*100)+"%)";
+$("worst").textContent=`Results differ a lot by project. It showed the reason in fewer than half of the logs of ${low.length} of the ${P.length} projects: ${low.map(nice).join(", ")}. In ${lost.length} projects at least one simple rule did better.`;
+</script>
+</html>
